@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<title>Ad_retouche</title>
+<style>
+:root{--bg:#111418;--card:#1b2027;--tx:#f2f4f7;--mu:#9aa4b2;--ac:#ff6b9d;--bd:#2a313b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:22px;margin:8px 0 2px}
+.sub{color:var(--mu);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-top:12px}
+.btn{width:100%;border:0;border-radius:12px;background:var(--ac);color:#fff;font:600 16px inherit;font-family:inherit;padding:14px;margin-top:10px}
+.btn.sec{background:transparent;border:1px solid var(--bd);color:var(--tx);font-weight:500;font-size:14px;padding:11px}
+canvas{width:100%;height:auto;border-radius:12px;display:block;background:#000;touch-action:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.chip{flex:none;border:1px solid var(--bd);background:transparent;color:var(--tx);border-radius:999px;padding:8px 14px;font-size:14px;font-family:inherit}
+.chip.on{background:var(--ac);border-color:var(--ac)}
+.sl{margin-top:12px}.sl label{display:flex;justify-content:space-between;font-size:14px}
+.sl span{color:var(--mu)}input[type=range]{width:100%;accent-color:var(--ac)}
+.empty{text-align:center;padding:30px 10px}.empty .big{font-size:48px}
+#help{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+#help[hidden],[hidden]{display:none!important}
+#help .box{background:var(--card);border:1px solid var(--ac);border-radius:18px;padding:20px;max-width:380px}
+#help h2{margin:0 0 8px;font-size:19px}#help p{margin:6px 0;font-size:15px}
+.note{font-size:13px;color:var(--mu);margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📸 Ad_retouche</h1>
+  <p class="sub">100 % gratuit, sans abonnement. Tes photos restent sur ton téléphone.</p>
+
+  <div class="card empty" id="empty">
+    <div class="big">🖼️</div>
+    <p>Choisis une photo pour commencer la retouche.</p>
+    <button class="btn" id="pick">Choisir une photo</button>
+  </div>
+  <input type="file" id="file" accept="image/*" hidden>
+
+  <div id="editor" hidden>
+    <div class="card">
+      <canvas id="cv"></canvas>
+      <button class="btn sec" id="cmp">Maintiens pour voir l’original</button>
+    </div>
+    <div class="card"><div class="chips" id="presets"></div><div id="sliders"></div></div>
+    <button class="btn" id="save">Télécharger la photo</button>
+    <button class="btn sec" id="reset">Tout réinitialiser</button>
+    <button class="btn sec" id="other">Choisir une autre photo</button>
+  </div>
+  <p class="note">La retouche se fait sur ton appareil : lissage de la peau, éclat, couleurs, netteté et vignette.</p>
+</div>
+
+<div id="help" hidden>
+  <div class="box">
+    <h2>Un coup de pouce ? 🙏</h2>
+    <p>Ad_retouche est gratuite, sans abonnement, et le restera. Si l’appli t’est utile, tu peux m’aider avec Wave, sans aucune obligation.</p>
+    <p>Envoie ton aide sur Wave au <b>76 813 27 32</b> avec le message : <b>« aide moi »</b></p>
+    <button class="btn" id="copy">Copier le numéro</button>
+    <button class="btn sec" id="later">Plus tard</button>
+    <button class="btn sec" id="done">J’ai déjà aidé</button>
+  </div>
+</div>
+
+<script>
+var $ = function(i){ return document.getElementById(i); };
+var cv = $("cv"), ctx = cv.getContext("2d", { willReadFrequently: true });
+var W = 0, H = 0, base = null, blur = null, showOrig = false, raf = 0;
+var P = { bright:0, contrast:0, sat:0, warm:0, skin:0, sharp:0, vig:0 };
+var SL = [["skin","Lissage de la peau",0,100],["bright","Luminosité",-100,100],["contrast","Contraste",-100,100],["sat","Saturation",-100,100],["warm","Chaleur",-100,100],["sharp","Netteté",0,100],["vig","Vignette",0,100]];
+var PRESETS = [["Original",{}],["Éclat",{bright:8,contrast:12,sat:15,skin:35,sharp:20}],["Doux",{bright:10,contrast:-8,sat:-5,warm:10,skin:60}],["Chaud",{warm:35,sat:15,contrast:8}],["Froid",{warm:-30,contrast:10}],["Noir et blanc",{sat:-100,contrast:20}]];
+
+function buildUI(){
+  var pr = $("presets"); pr.textContent = "";
+  PRESETS.forEach(function(p, i){
+    var b = document.createElement("button"); b.className = "chip"; b.textContent = p[0];
+    b.onclick = function(){ setP(p[1]); [].forEach.call(pr.children, function(c){ c.classList.remove("on"); }); b.classList.add("on"); };
+    pr.appendChild(b);
+  });
+  var sl = $("sliders"); sl.textContent = "";
+  SL.forEach(function(s){
+    var d = document.createElement("div"); d.className = "sl";
+    var l = document.createElement("label"), n = document.createElement("span");
+    l.textContent = s[1]; n.id = "v_" + s[0]; n.textContent = "0"; l.appendChild(n);
+    var r = document.createElement("input"); r.type = "range"; r.id = "r_" + s[0]; r.min = s[2]; r.max = s[3]; r.value = 0;
+    r.oninput = function(){ P[s[0]] = +r.value; n.textContent = r.value; schedule(); };
+    d.appendChild(l); d.appendChild(r); sl.appendChild(d);
+  });
+}
+function setP(o){
+  SL.forEach(function(s){ var v = o[s[0]] || 0; P[s[0]] = v; $("r_" + s[0]).value = v; $("v_" + s[0]).textContent = v; });
+  schedule();
+}
+buildUI();
+
+function shrink(src, tw){
+  var c = src;
+  while (c.width / 2 > tw){
+    var n = document.createElement("canvas"); n.width = Math.ceil(c.width / 2); n.height = Math.ceil(c.height / 2);
+    var g = n.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, n.width, n.height); c = n;
+  }
+  return c;
+}
+function makeBlur(){
+  var t = document.createElement("canvas"); t.width = W; t.height = H; t.getContext("2d").putImageData(base, 0, 0);
+  var tw = Math.max(8, Math.round(Math.max(W, H) / 120));
+  var small = shrink(t, tw);
+  var d = document.createElement("canvas"); d.width = W; d.height = H;
+  var y = d.getContext("2d"); y.imageSmoothingQuality = "high"; y.drawImage(small, 0, 0, W, H);
+  blur = y.getImageData(0, 0, W, H);
+}
+
+function schedule(){ if (!raf) raf = requestAnimationFrame(render); }
+function render(){
+  raf = 0; if (!base) return;
+  if (showOrig){ ctx.putImageData(base, 0, 0); return; }
+  var out = ctx.createImageData(W, H), o = out.data, b = base.data, bl = blur.data;
+  var br = P.bright * 2.2, ct = 1 + P.contrast / 100, sa = 1 + P.sat / 100, wm = P.warm * 0.5;
+  var sh = P.sharp / 100 * 1.5, sk = P.skin / 100, vg = P.vig / 100;
+  var cx = W / 2, cy = H / 2, md2 = cx * cx + cy * cy;
+  for (var i = 0, p = 0; i < b.length; i += 4, p++){
+    var r = b[i], g = b[i+1], bb = b[i+2];
+    if (sh > 0){ r += (r - bl[i]) * sh; g += (g - bl[i+1]) * sh; bb += (bb - bl[i+2]) * sh; }
+    if (sk > 0){
+      var R = b[i], G = b[i+1], B = b[i+2];
+      if (R > 95 && G > 40 && B > 20 && R > G && R > B && (R - Math.min(G, B)) > 15 && Math.abs(R - G) > 10){
+        var diff = (Math.abs(R - bl[i]) + Math.abs(G - bl[i+1]) + Math.abs(B - bl[i+2])) / 3;
+        var w = sk * Math.max(0, 1 - diff / 28);
+        r += (bl[i] - r) * w; g += (bl[i+1] - g) * w; bb += (bl[i+2] - bb) * w;
+      }
+    }
+    r = (r - 128) * ct + 128 + br; g = (g - 128) * ct + 128 + br; bb = (bb - 128) * ct + 128 + br;
+    var l = 0.299 * r + 0.587 * g + 0.114 * bb;
+    r = l + (r - l) * sa; g = l + (g - l) * sa; bb = l + (bb - l) * sa;
+    r += wm; bb -= wm;
+    if (vg > 0){ var x = p % W - cx, y = ((p / W) | 0) - cy, f = 1 - vg * (x * x + y * y) / md2 * 0.9; r *= f; g *= f; bb *= f; }
+    o[i] = r; o[i+1] = g; o[i+2] = bb; o[i+3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+}
+
+$("pick").onclick = $("other").onclick = function(){ $("file").click(); };
+$("file").onchange = function(e){
+  var f = e.target.files[0]; if (!f) return;
+  var img = new Image(), url = URL.createObjectURL(f);
+  img.onload = function(){
+    var s = Math.min(1, 1400 / Math.max(img.width, img.height));
+    W = Math.round(img.width * s); H = Math.round(img.height * s);
+    cv.width = W; cv.height = H; ctx.drawImage(img, 0, 0, W, H);
+    base = ctx.getImageData(0, 0, W, H); makeBlur(); URL.revokeObjectURL(url);
+    $("empty").hidden = true; $("editor").hidden = false; setP({});
+  };
+  img.onerror = function(){ alert("Impossible d’ouvrir cette image. Essaie une autre photo."); };
+  img.src = url; e.target.value = "";
+};
+var cmp = $("cmp");
+cmp.onpointerdown = function(){ showOrig = true; render(); };
+["onpointerup","onpointerleave","onpointercancel"].forEach(function(ev){ cmp[ev] = function(){ if (showOrig){ showOrig = false; render(); } }; });
+$("reset").onclick = function(){ setP({}); [].forEach.call($("presets").children, function(c){ c.classList.remove("on"); }); };
+$("save").onclick = function(){
+  showOrig = false; render();
+  cv.toBlob(function(bl){
+    var a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = "photo-retouchee.jpg";
+    document.body.appendChild(a); a.click(); a.remove();
+  }, "image/jpeg", 0.92);
+};
+
+/* Message d'aide après 5 jours */
+var DAY = 864e5;
+function store(k, v){ try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+(function(){
+  var now = Date.now();
+  if (!store("rp_first")) store("rp_first", String(now));
+  var first = +store("rp_first") || now, nxt = +store("rp_next") || first + 5 * DAY;
+  if (store("rp_done") !== "1" && now >= nxt) $("help").hidden = false;
+})();
+$("later").onclick = function(){ store("rp_next", String(Date.now() + 5 * DAY)); $("help").hidden = true; };
+$("done").onclick = function(){ store("rp_done", "1"); $("help").hidden = true; };
+$("copy").onclick = function(){
+  var b = this;
+  try { navigator.clipboard.writeText("768132732").then(function(){ b.textContent = "Numéro copié ✓"; }, function(){ b.textContent = "76 813 27 32"; }); }
+  catch (e) { b.textContent = "76 813 27 32"; }
+};
+</script>
+</body>
+</html>
